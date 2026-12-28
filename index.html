@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#14274e">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Home Ledger">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png"><title>Home Ledger</title>
+<style>html,body{margin:0;height:100%;background:#14274e;color:#fff;font:16px/1.5 system-ui,sans-serif}iframe{position:fixed;inset:env(safe-area-inset-top) 0 0;width:100%;height:calc(100% - env(safe-area-inset-top));border:0;background:#f5f7f8}
+main{max-width:360px;margin:0 auto;padding:18vh 24px 24px}img{width:72px;border-radius:16px}h1{font-size:24px;margin:16px 0 4px}label{display:block;margin:24px 0 6px}input{box-sizing:border-box;width:100%;font:16px ui-monospace,monospace;padding:12px;border:0;border-radius:10px}button{font:inherit;font-weight:600;margin-top:14px;padding:11px 20px;border:0;border-radius:10px;background:#00b894;color:#06251e}p{margin:8px 0}[role=alert]{color:#ffc9b0}</style></head><body>
+<main id="lock"><img src="icon-180.png" alt=""><h1>Home Ledger</h1><p id="say" role="status">Opening your books</p>
+<div id="ask" hidden><p id="tip"></p><label for="code">Phone code</label><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="go" type="button">Open</button><p id="wrong" role="alert"></p></div></main>
+<script>
+const $=id=>document.getElementById(id),clean=t=>t.toUpperCase().replace(/[^A-Z2-7]/g,''),app=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+let pages,frame;
+async function open(code){
+ const r=await fetch('books.bin',{cache:'no-cache'});if(!r.ok)throw Error('net');
+ const b=await r.arrayBuffer(),key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code)),'AES-GCM',false,['decrypt']);
+ let zip;try{zip=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))}catch{throw Error('code')}
+ return JSON.parse(await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).text())}
+function show(path,hash){
+ const html=pages.pages[path].replace(/\u0001(\d+)\u0001/g,(_,i)=>pages.shared[i]),f=document.createElement('iframe');f.title='Home Ledger';f.srcdoc=html;
+ f.onload=()=>{const d=f.contentDocument;if(hash)d.getElementById(hash)?.scrollIntoView();
+  d.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(!a)return;e.preventDefault();const[to,h]=a.getAttribute('href').split('#');
+   if(!to)return h&&d.getElementById(h)?.scrollIntoView();if(pages.pages[to]===undefined)return alert('This is not in the phone copy. Open Home Ledger on your computer.');
+   history.pushState({to,h},'');show(to,h)})};
+ frame?.remove();document.body.append(frame=f)}
+onpopstate=e=>pages&&show(e.state?.to||pages.start,e.state?.h);
+async function start(code,typed){
+ $('ask').hidden=true;$('say').textContent='Opening your books';
+ try{pages=await open(code);localStorage.homeLedgerCode=code;if(app)history.replaceState(null,'',location.pathname);show(pages.start)}
+ catch(e){const bad=e.message==='code';if(bad)delete localStorage.homeLedgerCode;ask(bad?(typed?'That code is not right.':'The code has changed. Scan the new QR code, or type it here.'):'Could not reach your books. Check your connection and try again.');if(!bad)$('code').value=code}}
+function ask(why=''){$('say').textContent='Your books, view only.';$('ask').hidden=false;$('wrong').textContent=why;$('tip').textContent='Scan the QR code on your computer, or type the code shown under it.'}
+$('go').onclick=()=>start(clean($('code').value),true);$('code').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
+navigator.serviceWorker?.register('sw.js').catch(()=>{});
+const code=clean(location.hash)||localStorage.homeLedgerCode;code?start(code):ask();
+</script></body></html>
